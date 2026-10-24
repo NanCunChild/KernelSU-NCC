@@ -1,4 +1,6 @@
 -verbose
+-keep class dev.ncc.su.loader.** { *; }
+-keep class androidx.core.app.CoreComponentFactory { *; }
 -optimizationpasses 5
 
 -dontwarn org.conscrypt.**

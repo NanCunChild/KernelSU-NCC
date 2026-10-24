@@ -4,3 +4,13 @@ CLAUDE.md
 AGENTS.md
 .DS_Store
 /userspace/ksud/.lkm_image_bootstrap.o
+
+# NCCSU local build outputs and signing material (never commit private keys).
+/nccsu/out/
+/nccsu/.work/
+/manager/app/src/main/jniLibs/*/libnccctl.so
+__pycache__/
+*.jks
+*.keystore
+*.p12
+sign.local.properties

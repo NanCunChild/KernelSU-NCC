@@ -1,0 +1,28 @@
+NCCSU implementation plan — 2026-10-24
+Base: KernelSU-Next b427a3f9 (v3.4.2-50-gb427a3f9).
+
+1. Latest report: KSU context oracle 00, policyload/access seqno coherent,
+   untrusted_app -> ksu_file read denied. Remaining SELinux danger is an
+   experimental timing asymmetry; not evidence that the earlier three leaks remain.
+2. Package dev.ncc.su; label NCCSU; rename app/activity/service/AIDL identities,
+   JNI symbol paths, shortcuts and native APK entries together.
+3. Keep kernel ABI, runtime /data/adb paths and module protocols compatible.
+   Rename APK cli to libnccctl.so, JNI to libnccbridge.so, ADB helper to libnccadb.so.
+4. Build both full and bootstrap APKs from the same R8 output. Bootstrap uses
+   Android's public AppComponentFactory (API 29+). Move manager DEX files to
+   an embedded runtime JAR; keep resources/native libraries in their normal
+   installed locations. Pin SHA-256 in the signed loader and use private,
+   read-only, atomic cache extraction. No remote payload download.
+5. Sign with the existing ncc-lab-release-key.jks (passwords via environment).
+   Export only public certificate information; generate matching kernel build
+   parameters. Preserve signature verification. Disable official APK update feed.
+6. Verify signatures, alignment, APK contents and component names, then perform
+   startup/resource/native/root-service-loader tests in an isolated emulator.
+   Keep a full APK as a fallback. Do not install, reboot or flash the phone.
+
+Scope limits:
+An embedded JAR remains extractable from the APK. This reduces the original
+top-level DEX/library/name fingerprints; it is not an encryption boundary or a
+promise of invisibility. NCCSU's stable name/package can also become a signature.
+Changing manager signing identity requires a matching KernelSU backend; an APK
+rename alone does not change the kernel's trusted manager certificate.

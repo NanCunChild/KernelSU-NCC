@@ -18,7 +18,7 @@ cmaker {
                 "-DANDROID_STL=none",
             )
         )
-        abiFilters("arm64-v8a", "x86_64", "riscv64")
+        abiFilters("arm64-v8a", "x86_64")
     }
     buildTypes {
         if (it.name == "release") {
@@ -27,7 +27,7 @@ cmaker {
     }
 }
 
-val androidMinSdkVersion = 26
+val androidMinSdkVersion = 29
 val androidTargetSdkVersion = 36
 val androidCompileSdkVersion = 36
 val androidBuildToolsVersion = "36.1.0"
@@ -71,7 +71,7 @@ subprojects {
                     versionName = managerVersionName
                 }
                 ndk {
-                    abiFilters += listOf("arm64-v8a", "x86_64", "riscv64")
+                    abiFilters += listOf("arm64-v8a", "x86_64")
                 }
             }
 

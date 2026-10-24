@@ -1,0 +1,94 @@
+NCCSU 第一阶段实施与验证记录 — 2026-10-24
+========================================
+
+源码分支：nccsu；基线 b427a3f9c2421a443f961007bfce66b25486643f。
+本记录随 NCCSU 第一阶段源码提交保存；未推送或发布。
+
+最新检测报告的依据
+------------------
+对应 ../duck_detector_report_2509FPN0BC_20261024_3.txt。
+KSU context oracle 已是 00；policyload/avd seqno 为 1/1；
+untrusted_app 对 ksu_file 的读取被拒绝。剩余 SELinux 红项是实验性的
+app_zygote timing 差异，不能据此认定此前三项策略泄露仍存在。
+本阶段处理 APK 侧特征，不把组件重命名当作 SELinux 问题的修复。
+
+已经完成
+--------
+应用名称 NCCSU，包名/namespace dev.ncc.su，新的 N 图标。
+KernelSUApplication -> AppHost；MainActivity -> Dashboard；
+WebUIActivity -> PanelActivity；KsuService -> PackageService；
+IKsuInterface -> IPackageCatalog；快捷方式、Activity alias、provider authority、
+JNI 类路径与导出符号同步迁移。PackageService 继续参与 R8 混淆。
+
+APK 原生文件：libksud.so -> libnccctl.so；
+libkernelsu.so -> libnccbridge.so；libadbroot.so -> libnccadb.so。
+执行路径和 System.loadLibrary 同步调整，保留 Android 安装目录中的 ELF。
+后端接口和 /data/adb/ksud、/data/adb/ksu 等模块协议路径保持兼容。
+
+完整包经 R8 后的 DEX 移入 assets/ncc/runtime.jar。启动壳仅保留
+EntryFactory、RuntimeSpec 两个类，顶层 DEX 7604 字节。
+运行时 JAR 4375850 字节，内部 DEX 按 4 字节对齐；使用公开的
+AppComponentFactory.instantiateClassLoader，最低 Android 10/API 29。
+原 manifest、资源及原生库仍由系统正常安装；组件实例化交给 AndroidX。
+提取使用 SHA-256 校验、跨进程文件锁、只读权限、fsync 与原子替换；
+缓存损坏自动从签名 APK 重建。没有远程载荷下载。
+
+采用用户现有 ncc-lab-release-key.jks，未复制或重新生成私钥。
+alias: ncc-lab-android-release-key
+证书 SHA-256: 24b7494fad9572e9ad30a2b5bf64afa03006165e7a834d4b2dccf80159068126
+证书 DER 大小 918 字节（0x396）。口令由环境变量传入，源码没有保存口令。
+APK 仅启用 v2 签名，以兼容本版本内核的管理器签名解析器。
+官方不同签名的管理器 APK 更新入口已关闭，模块更新功能保留。
+
+实测结果
+--------
+1. arm64-v8a、x86_64 原生程序和 Release APK 编译通过。
+2. 两个 APK 的 apksigner 验签通过，v2=true、v1/v3/v4=false；
+   zipalign -P 16 校验通过，嵌入的运行时 JAR 4 字节对齐检查通过。
+3. 静态审计：启动壳顶层只有两个 loader 类，manifest 无旧组件名，
+   两个架构的 libnccctl/libnccbridge/libnccadb 均存在，无旧三个库文件名。
+4. 4 项打包测试通过：DEX/资源/库/许可证保真、重复条目拒绝、
+   载荷生成一致性、拒绝重复套壳。
+5. 独立 Android 17/API 37 x86_64 AOSP 模拟器上：
+   - 完整包冷启动、启动壳冷启动及界面资源加载通过。
+   - 完整包 -> 启动壳 -> 完整包 -> 启动壳覆盖安装和冷启动通过。
+   - root 进程使用与 libsu 相同的 package Context/classloader/attach 路径，
+     JNI 调用、PackageService 初始化和 AIDL 包查询通过，返回 186 个包。
+   - 故意破坏缓存后冷启动自动修复，摘要与内嵌载荷一致。
+   - 清空缓存后先由 root 进程加载，再由普通 app 加载通过；缓存仍属
+     app UID，权限 0400。
+   - 改名后的原生 CLI 可执行，--version 返回 ksud 3.4.2-50-gb427a3f9。
+   - 最终冷启动未发现 AndroidRuntime fatal exception。
+
+验证脚本：nccsu/validate_emulator.py；root 测试探针仅在模拟器中运行，
+不包含在正式 APK 中。结果、截图和静态审计位于 out/validation/。
+root 探针的 AIDL transact 在同一 root 进程内执行，尚未覆盖实际 app
+客户端与 root 服务之间的完整跨进程绑定、授权弹窗及模块操作。
+模拟器没有 KernelSU 内核，因此 JNI version=-1 是预期结果。
+arm64 已编译但未在手机上运行；没有安装、重启或刷写用户手机。
+
+交付与下一步
+------------
+out/NCCSU-bootstrap.apk：启动壳版，9883128 字节。
+out/NCCSU-full.apk：完整包，12090804 字节，供问题定位和回退对照。
+两个 APK 使用相同包名、版本和签名，互相覆盖安装。
+精确文件哈希见 out/build-report.json；源代码补丁见 out/NCCSU-source.patch。
+
+新签名不会自动成为现有官方 KernelSU-Next 内核信任的管理器签名。
+迁移需要先准备与当前设备内核版本/现有补丁相匹配的后端，并将
+out/kernel-signing.mk 中三个参数传入后端构建：
+  KSU_NEXT_MANAGER_SIZE=0x396
+  KSU_NEXT_MANAGER_HASH=24b7494fad9572e9ad30a2b5bf64afa03006165e7a834d4b2dccf80159068126
+  KSU_MANAGER_PACKAGE=dev.ncc.su
+签名校验本身保持启用。本次没有编译或刷写该配套后端。
+当前源码中没有预构建 *_kernelsu.ko，因此交付 APK 不应被视为已配齐
+内核模块的 LKM 安装包。完成配套后端前，不用它执行 Direct Install/
+boot-image 安装，不提前卸载当前可用的管理器；保留可恢复的原始启动镜像。
+
+完成管理器/后端配对和真机回归后，再采集 Duck 报告，对比 Manager、
+Java library、native library、签名等项。旧管理器若仍安装着，也可能
+继续被检测到，需要区分报告指向哪个 APK。
+
+启动壳没有加密载荷；递归扫描 assets、分析 ELF 内容、运行时类加载或
+包名/新证书规则仍可能识别此应用。此实现不承诺“过所有检测”，也不
+处理硬件证明、Play Integrity 或报告中的 SELinux timing 项。

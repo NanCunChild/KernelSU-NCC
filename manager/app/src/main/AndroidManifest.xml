@@ -5,21 +5,23 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:name=".KernelSUApplication"
-        android:allowBackup="true"
+        android:name=".AppHost"
+        android:appComponentFactory="dev.ncc.su.loader.EntryFactory"
+        tools:replace="android:appComponentFactory"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ncc_icon"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.KernelSU"
+        android:theme="@style/Theme.Ncc"
         tools:targetApi="34">
         <activity
-            android:name=".ui.MainActivity"
+            android:name=".ui.Dashboard"
             android:exported="true"
-            android:theme="@style/Theme.KernelSU"
+            android:theme="@style/Theme.Ncc"
             android:launchMode="singleTask"
             android:taskAffinity="">
             <intent-filter>
@@ -31,12 +33,12 @@
         </activity>
         
         <!-- Single entry point for opening zip files: the zip kind (module or
-             AnyKernel3) is auto-detected in MainActivity -->
+             AnyKernel3) is auto-detected in Dashboard -->
         <activity-alias
-            android:name=".FlashModule"
+            android:name=".OpenArchive"
             android:exported="true"
             android:label="@string/app_name"
-            android:targetActivity=".ui.MainActivity">
+            android:targetActivity=".ui.Dashboard">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -52,17 +54,17 @@
         <!-- No intent-filter: kept only for backward compatibility with
              explicit component targeting; zip kind is auto-detected -->
         <activity-alias
-            android:name=".FlashAnyKernel"
+            android:name=".OpenImage"
             android:exported="true"
             android:label="@string/flash_anykernel"
-            android:targetActivity=".ui.MainActivity" />
+            android:targetActivity=".ui.Dashboard" />
 
         <activity
-            android:name=".ui.webui.WebUIActivity"
+            android:name=".ui.webui.PanelActivity"
             android:autoRemoveFromRecents="true"
             android:documentLaunchMode="intoExisting"
             android:exported="false"
-            android:theme="@style/Theme.KernelSU.WebUI" />
+            android:theme="@style/Theme.Ncc.WebUI" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
