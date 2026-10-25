@@ -14,3 +14,6 @@ __pycache__/
 *.keystore
 *.p12
 sign.local.properties
+.env
+.env.*
+!.env.example
