@@ -10,6 +10,26 @@ const BOOTSTRAP_OBJECT: &str = "lkm_image_bootstrap.o";
 const PREPARED_BOOTSTRAP_OBJECT: &str = ".lkm_image_bootstrap.o";
 
 fn get_git_version() -> Result<(u32, String), std::io::Error> {
+    let release = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nccsu/version.properties");
+    println!("cargo:rerun-if-changed={}", release.display());
+    if release.is_file() {
+        let content = fs::read_to_string(release)?;
+        let property = |key: &str| {
+            content.lines().find_map(|line| {
+                let (name, value) = line.split_once('=')?;
+                (name.trim() == key).then(|| value.trim())
+            })
+        };
+        let code = property("versionCode")
+            .and_then(|value| value.parse::<u32>().ok())
+            .filter(|value| *value > 0)
+            .ok_or_else(|| io::Error::other("Invalid NCCSU versionCode"))?;
+        let name = property("versionName")
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| io::Error::other("Invalid NCCSU versionName"))?;
+        return Ok((code, name.trim_start_matches('v').to_string()));
+    }
+
     let output = Command::new("git")
         .args(["rev-list", "--count", "HEAD"])
         .output()?;

@@ -146,6 +146,14 @@ endif
 endif
 
 # Calculate version if git version is available
+NCCSU_VERSION_FILE := $(KSU_KERNEL_DIR)/../nccsu/version.properties
+ifneq ($(wildcard $(NCCSU_VERSION_FILE)),)
+KSU_VERSION := $(shell sed -n 's/^versionCode=//p' $(NCCSU_VERSION_FILE))
+KSU_VERSION_TAG := $(shell sed -n 's/^versionName=//p' $(NCCSU_VERSION_FILE))
+$(info -- NCCSU version: $(KSU_VERSION_TAG) ($(KSU_VERSION)))
+ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
+ccflags-y += -DKSU_VERSION_TAG=\"$(KSU_VERSION_TAG)\"
+else
 ifdef KSU_GIT_VERSION_VALID
 # ksu_version: major * 30000 + git version for historical reasons
 $(eval KSU_VERSION=$(shell expr 30000 + $(KSU_GIT_VERSION)))
@@ -168,6 +176,7 @@ $(warning "KSU_VERSION_TAG not defined! It is better to make KernelSU-Next a git
 KSU_VERSION_TAG_FALLBACK := v0.0.1
 $(info -- KernelSU-Next tag fallback: $(KSU_VERSION_TAG_FALLBACK))
 ccflags-y += -DKSU_VERSION_TAG=\"$(KSU_VERSION_TAG_FALLBACK)\"
+endif
 endif
 
 KSU_NEW_DCACHE_FLUSH := $(shell grep -q __flush_dcache_area $(srctree)/arch/arm64/include/asm/cacheflush.h ; echo $$?)

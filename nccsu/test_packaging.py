@@ -4,8 +4,11 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+import json
+from types import SimpleNamespace
+from unittest import mock
 
-from build import PAYLOAD, repack, runtime_jar, sha256
+from build import PAYLOAD, VERSION_CODE, VERSION_NAME, package, repack, runtime_jar, sha256
 
 
 class PackagingTests(unittest.TestCase):
@@ -69,6 +72,22 @@ class PackagingTests(unittest.TestCase):
             self.make_apk(source, [(PAYLOAD, b"old-runtime")])
             with self.assertRaises(ValueError):
                 repack(source, output, b"dex\n035\0loader", b"runtime")
+
+    def test_stale_apk_cannot_be_signed_as_current_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            metadata = root / "manager/app/build/outputs/apk/release/output-metadata.json"
+            metadata.parent.mkdir(parents=True)
+            args = SimpleNamespace(storepass_env="NCCSU_TEST_STORE", keypass_env="NCCSU_TEST_KEY")
+            for code, name in ((VERSION_CODE - 1, VERSION_NAME), (VERSION_CODE, "v0.0.0")):
+                metadata.write_text(json.dumps({"elements": [{
+                    "versionCode": code, "versionName": name, "outputFile": "old.apk"
+                }]}))
+                with mock.patch("build.ROOT", root), mock.patch("build.sign") as signer, \
+                     mock.patch.dict("os.environ", {"NCCSU_TEST_STORE": "fixture", "NCCSU_TEST_KEY": "fixture"}):
+                    with self.assertRaisesRegex(ValueError, "stale"):
+                        package(root / "sdk", args)
+                    signer.assert_not_called()
 
 
 if __name__ == "__main__":

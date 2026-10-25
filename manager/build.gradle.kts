@@ -1,7 +1,7 @@
 import com.android.build.api.dsl.ApplicationDefaultConfig
 import com.android.build.api.dsl.CommonExtension
 import com.android.build.gradle.api.AndroidBasePlugin
-import java.io.ByteArrayOutputStream
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.agp.app) apply false
@@ -34,28 +34,13 @@ val androidBuildToolsVersion = "36.1.0"
 val androidCompileNdkVersion by extra(libs.versions.ndk.get())
 val androidSourceCompatibility = JavaVersion.VERSION_21
 val androidTargetCompatibility = JavaVersion.VERSION_21
-val managerVersionCode by extra(getVersionCode())
-val managerVersionName by extra(getVersionName())
-
-fun getGitCommitCount(): Int {
-    val process = Runtime.getRuntime().exec(arrayOf("git", "rev-list", "--count", "HEAD"))
-    return process.inputStream.bufferedReader().use { it.readText().trim().toInt() }
+// A release version must advance even when built from an uncommitted worktree.
+// Shared with ksud and the paired kernel build.
+val nccsuVersion = Properties().apply {
+    rootProject.file("../nccsu/version.properties").inputStream().use { load(it) }
 }
-
-fun getGitDescribe(): String {
-    val process = Runtime.getRuntime().exec(arrayOf("git", "describe", "--tags", "--always"))
-    return process.inputStream.bufferedReader().use { it.readText().trim() }
-}
-
-fun getVersionCode(): Int {
-    val commitCount = getGitCommitCount()
-    val major = 1
-    return major * 30000 + commitCount
-}
-
-fun getVersionName(): String {
-    return getGitDescribe()
-}
+val managerVersionCode by extra(nccsuVersion.getProperty("versionCode").toInt())
+val managerVersionName by extra(nccsuVersion.getProperty("versionName"))
 
 subprojects {
     plugins.withType(AndroidBasePlugin::class.java) {
