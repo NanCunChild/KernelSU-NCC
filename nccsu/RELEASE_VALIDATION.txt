@@ -1,0 +1,77 @@
+NCCSU ncc.3 发布验证 — 2026-10-25
+===============================
+
+版本：v3.4.2-ncc.3 / 33408，包名 dev.ncc.su。
+完整包与启动壳包使用既有签名私钥，允许相互覆盖安装。
+没有新增匿名内存加载器；已有 Duck 报告的 Memory 项没有命中。
+
+最终改动
+--------
+1. SELinux 备份策略解析失败时提前返回；两套策略分别验证自己的 context；
+   复用字符串分配，保留合法查询的 SID 同步和原有权限检查。
+2. .env 被 Git 忽略，保留空白 .env.example；配置按字面值解析，不执行
+   shell 表达式，不打印密码。实际本地配置权限设为 0600。
+3. tag 工作流执行编译检查，不自动发布未签名 APK 或上游签名身份的内核。
+4. 两种 ABI 的静态 ksuinit 从锁定源码构建、校验，然后重编 ksud。
+   清单记录 init、内核模块及其他资源的哈希；打包检查原 CLI 与 APK 内 CLI。
+5. 修复首次 ncc.3 打包失败：AGP 再次执行 strip，使两个 CLI 各减少 8 字节。
+   原始逐字节比较错误地将其视为旧产物。现在只接受原始字节，或对已验证
+   原文件执行固定 NDK llvm-strip --strip-unneeded 的精确输出。
+   报告同时记录原始哈希、APK 内哈希和转换方式，不跳过完整性校验。
+6. 支持 --kernel-dir 与 --llvm-bin，直接本机构建 Android 内核模块。
+   该目录必须来自匹配的 arm64 android16-6.12 GKI 构建，具有生成头文件、
+   导出 UAPI、Module.symvers 和 vmlinux。modules_prepare 本身不足以生成
+   Module.symvers。本机普通 Linux 的头文件不能替代这些输入。
+
+实际产物
+--------
+nccsu/out/v3.4.2-ncc.3/NCCSU-full.apk        15084980 字节
+nccsu/out/v3.4.2-ncc.3/NCCSU-bootstrap.apk   12877304 字节
+backend/android16-6.12_kernelsu.ko          配套 arm64 内核模块
+backend/aarch64/ksuinit                    静态 arm64 init
+backend/x86_64/ksuinit                     静态 x86_64 init
+build-report.json / pairing-report.json / SHA256SUMS  保存哈希与配对证据
+
+用户在本机完成了新内核、两个 ABI 的 init/CLI 和 Gradle Release 编译。
+Gradle 9.2.0 报 BUILD SUCCESSFUL；Gradle 10 弃用提示不是本次失败原因。
+助手修复 strip 误判后，直接在本机会话中完成打包、签名和核验，未重新调用
+Docker 或 Gradle，也没有重新编译已经验证匹配的后端。
+manager/app/build/outputs/apk/release/ 下的文件是未签名中间 APK，不能安装。
+应安装上述 out/ 目录中的已签名文件。
+
+验证结果
+--------
+- 18 项 Python/C 回归通过，生产 SELinux parser/handler 使用 ASan/UBSan。
+- 新增真实 NDK ELF 回归：接受原始/正常 strip 文件，拒绝篡改 APK 或源 CLI。
+- 本机构建入口测试覆盖签名参数保留、错误架构/KMI、缺少工具和未准备内核树。
+- 实际两种 CLI 的 APK 字节都与 NDK strip 的输出精确匹配；嵌入资源清单一致。
+- 当前 199 个 kernel/uapi/version 源文件与生成 ncc.3 后端的暂存源码逐一一致。
+- 暂存内核模块、发布目录内核模块及 arm64 CLI 清单中的模块哈希一致。
+- 两个 APK 的 apksigner 验签通过，v2=true、v1/v3/v4=false。
+- 两个 APK 的 zipalign -P 16 检查通过；启动壳运行时摘要与报告一致。
+- 公开证书 SHA-256：
+  24b7494fad9572e9ad30a2b5bf64afa03006165e7a834d4b2dccf80159068126
+- 修改的 userspace/ksud/build.rs 格式、Python 语法和 git diff --check 通过。
+  全 crate 的上游未改文件存在既有 rustfmt 差异，未混入无关格式化。
+
+可重复执行的命令
+----------------
+默认配套构建（只有内核模块使用 Docker）：
+  ./build.sh --env-file .env
+全部本机构建（需准备匹配的内核和工具链目录）：
+  ./build.sh --env-file .env --kernel-dir /path/to/android16-6.12 --llvm-bin /path/to/kernel-clang/bin
+编译成功后，仅重做打包签名：
+  python3 nccsu/build.py --stage package --env-file .env
+测试：
+  python3 -m unittest discover -s nccsu -p 'test_*.py' -v
+
+验证边界
+--------
+本轮完成构建与静态配对验证，没有安装、重启或刷写手机。签名成功不代表
+运行中的内核已经更新；安装 APK 本身不会激活新的内核代码。
+本次 .ko 由用户使用固定 DDK 构建，未在本轮执行无 Docker 的真实 GKI 构建。
+仍需在目标环境验证内核装载、完整 RootService 跨进程绑定、模块操作及
+同版本 Duck 时序对照。主机回归不执行真实 MLS/AVC/SID 或并发 RCU。
+
+日志位于 nccsu/.work/v3.4.2-ncc.3/，包括 review-tests.log、
+package-recovery.log 和后续生成的配对审计记录。
