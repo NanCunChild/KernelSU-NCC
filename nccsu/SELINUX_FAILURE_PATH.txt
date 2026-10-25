@@ -1,0 +1,93 @@
+NCCSU SELinux 失败路径优化 — 2026-10-25
+====================================
+
+本文件保留 ncc.2 最初一轮验证的历史状态。目录中后来已有 08:37 生成的
+ncc.2 配套产物；当前 ncc.3 构建流程和验证状态见 RELEASE_VALIDATION.txt。
+
+版本：v3.4.2-ncc.2，versionCode=33407（此前为 33406）。
+基于 acd16464493eb58aa5d77a1262cbc142c61e3c77 的工作区修改，尚未提交。
+
+实现
+----
+security_context_to_sid_with_policy 先完整解析备份策略视图。
+任何 user/role/type/MLS/组合有效性失败都会直接清理并返回；
+不解析实际策略，不向任何 SID 表插入上下文。
+例如有效 user/role、无效 type 的输入，字符串分配由 2 次变为 1 次，
+这三个字段的符号查询由 6 次变为 3 次。
+
+备份解析成功后，从调用者提供的原始内核缓冲区恢复临时字符串，
+复用同一块分配执行实际策略解析。上下文保存数字 ID 和拥有所有权的
+MLS 位图，不保存指向临时字符串的指针，因此覆盖缓冲区不会破坏上下文。
+两次解析处于原有 RCU 读侧临界区内；GFP_KERNEL 字符串分配仍在进入
+RCU 之前执行，没有新增临界区内的可睡眠分配或随机/固定延迟。
+
+每个策略独立解析、验证自己的 context。这同时消除了此前用备份 ctx
+验证实际 orig_pol 的错误，并保留实际策略 MLS 失败的错误码，不再覆盖为成功。
+实际 SID 输出仅在其转换成功后写入，避免失败时读取未初始化值。
+context/access 调用者即使不请求实际 SID 输出，仍保留有效上下文的双表
+materialization；没有删除 SID 同步，也没有添加缓存。
+
+my_setprocattr 的前置权限检查、换行/空输入凭据路径、dyntransition、
+bounded transition 和 ptrace 检查未改。此次未调整 AVC 伪装逻辑，便于
+后续对照实验区分影响；此前发现的 su/ksu 域名差异仍需单独处理。
+
+验证结果
+--------
+1. python3 -m unittest discover -s nccsu -p 'test_*.py' -v：6 项通过。
+   其中 C 回归直接抽取并编译生产 parser 和 my_setprocattr 函数体，
+   依赖使用可计数的测试替身；不是另一份优化实现。
+   覆盖无效 user/role/type、MLS、组合约束、类型属性、空输入、
+   无结尾 NUL、内嵌 NUL、原输入保真、1000 个不同的未知类型、
+   策略数字 ID 不同、首次/重复 SID 查询、NULL 输出指针、
+   字符串/MLS/SID/凭据失败、权限顺序、转换失败和成功转换。
+   ASan/UBSan 通过；LSan 的 ptrace 辅助进程未启用，另用所有权计数
+   验证 fixture 内存平衡。此测试没有执行真实 MLS、AVC、SID 表或并发 RCU。
+2. 使用本地 Linux 6.12.12 源码副本生成 x86_64 配置，开启 SELinux/
+   modules 后，完整 kernel/feature/selinux_hide.c 编译为内核对象通过。
+   这是使用真实内核头文件的编译检查，不是 Android arm64 模块构建或装载。
+3. cargo check --offline --locked --release --target aarch64-linux-android
+   --manifest-path userspace/ksud/Cargo.toml：通过。
+   build.rs 生成 VERSION_CODE=33407、VERSION_NAME=3.4.2-ncc.2。
+   此命令不生成可发布 CLI，也不证明内嵌后端是新模块。
+4. Python 语法检查、Rust 格式检查与 git diff --check 通过。
+
+当前交付边界
+------------
+源码与回归测试已完成；本轮尚未生成新版 Android .ko 或 APK。
+已有 nccsu/out 根目录下的 APK/.ko 是上一版产物，不能用于验证本次优化。
+
+实际构建尝试遇到以下环境限制：
+- Docker 无法访问 unix:///var/run/docker.sock，报 permission denied。
+- Gradle 使用独立的可写缓存和 --offline --no-daemon 仍在初始化
+  FileLockContentionHandler 时失败：Could not determine a usable wildcard IP
+  for this machine。当前沙箱连本地 socket bind 也返回 EPERM。
+- NCCSU_STORE_PASSWORD 和 NCCSU_KEY_PASSWORD 没有注入当前会话。
+  现有签名私钥未被替换，未尝试猜测口令。
+
+现场日志保存于 nccsu/.work/failure-path/；发布目录中的 validation/
+保留关键日志副本。未安装、重启、刷写手机，也未测量新内核的真实时序。
+
+完成发布
+--------
+在具有 Docker、Gradle 本地 IPC 权限和既有签名环境变量的构建环境中运行：
+
+  python3 nccsu/build_release.py --gradle /path/to/gradle
+
+默认使用先前配对构建相同的 android16-6.12 DDK 镜像摘要；镜像需已在本地。
+具体摘要、管理器包名和证书参数会写入 .work/<version>/backend-*/build-command.json。
+该脚本先构建并检查后端，再清理 ksud 自身的构建缓存、重编两种 Android ABI、
+构建 APK、制作启动壳、使用原签名、验证签名和对齐，最后记录源码摘要及产物哈希。
+版本不匹配的旧 APK 元数据会在签名前被拒绝。
+输出目录是 nccsu/out/v3.4.2-ncc.2/，保留旧版本文件。
+
+生成 APK 不会自动更新手机正在运行的模块。正式装载前仍需确认目标 GKI/
+固件兼容性；既有 DDK 的构建不能替代手机验证。
+
+真机验收
+--------
+保持同版本 Duck；每轮重新创建 app_zygote 预加载进程，避免复用旧测量。
+比较旧后端与新后端，保持隐藏/AVC 开关、CPU/温度/负载条件一致；
+记录 A/B 分布、配对中位差和分位数，而非只记录卡片颜色。
+同时确认 context oracle、access 决策/seqno、AVC 次数、合法域转换及
+root 授权/模块功能没有回归。SID 实验 Unsupported 不能按通过处理。
+本轮优化不承诺 104 ns 归零；还需验证合法上下文路径没有明显变慢。
